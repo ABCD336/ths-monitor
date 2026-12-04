@@ -7,6 +7,7 @@ import re
 import sys
 import urllib.request
 import urllib.parse
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -171,7 +172,7 @@ def send_wecom(content):
     return result
 
 
-def main():
+def run_check():
     state = load_state()
     posts = fetch_posts()
     current_ids = [str(p["info"]["id"]) for p in posts if p.get("info", {}).get("id")]
@@ -205,9 +206,17 @@ def main():
     print(f"检查完成：新动态 {len(new_posts)} 条，本轮推送 {min(len(new_posts), 5)} 条")
 
 
+def main():
+    repeat = max(1, int(os.environ.get("REPEAT", "1")))
+    interval = max(0, int(os.environ.get("INTERVAL_SECONDS", "0")))
+    for i in range(repeat):
+        try:
+            run_check()
+        except Exception as exc:
+            print(f"第 {i + 1} 次检查失败：{exc}", file=sys.stderr)
+        if i < repeat - 1 and interval:
+            time.sleep(interval)
+
+
 if __name__ == "__main__":
-    try:
-        main()
-    except Exception as exc:
-        print(f"运行失败：{exc}", file=sys.stderr)
-        sys.exit(1)
+    main()
