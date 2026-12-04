@@ -16,6 +16,8 @@ ARCHIVE_PATH = Path(os.environ.get("ARCHIVE_FILE", "archive.jsonl"))
 USER_CODE = os.environ.get("USER_CODE", "yyktkkw6cx88m6b2056ca")
 WEBHOOK = os.environ.get("WECOM_WEBHOOK", "")
 SERVERCHAN_KEY = os.environ.get("SERVERCHAN_KEY", "")
+WXPUSHER_TOKEN = os.environ.get("WXPUSHER_TOKEN", "")
+WXPUSHER_UID = os.environ.get("WXPUSHER_UID", "")
 CN_TZ = timezone(timedelta(hours=8))
 TYPE_LABELS = {"post": "发言", "short": "短帖", "article": "文章", "notice": "公告", "answer": "回答"}
 
@@ -97,6 +99,48 @@ def format_post(post):
     return message
 
 
+def build_html(post):
+    info = post.get("info", {})
+    abstract = post.get("abstract", {})
+    content = clean_text(abstract.get("content") or abstract.get("title") or "") or "[图片或附件动态]"
+    if len(content) > 500:
+        content = content[:500] + "…"
+    ctime = info.get("ctime", 0) / 1000
+    when = datetime.fromtimestamp(ctime, CN_TZ).strftime("%Y-%m-%d %H:%M") if ctime else "未知时间"
+    kind = TYPE_LABELS.get(info.get("type"), "动态")
+    url = info.get("jump_url") or info.get("pc_jump_url") or ""
+    parts = [f"<h3>同花顺新动态 · {kind} · {when}</h3>", f"<p>{content}</p>"]
+    if url:
+        parts.append(f'<p><a href="{url}">查看原文</a></p>')
+    for image_url in (post.get("image", {}) or {}).get("urls", []):
+        parts.append(f'<p><img src="{image_url}" style="max-width:100%"></p>')
+    return "".join(parts)
+
+
+def send_wxpusher(post, title):
+    if not WXPUSHER_TOKEN or not WXPUSHER_UID:
+        return False
+    payload = json.dumps({
+        "appToken": WXPUSHER_TOKEN,
+        "content": build_html(post),
+        "summary": title,
+        "contentType": 2,
+        "uids": [WXPUSHER_UID],
+        "verifyPayType": 0,
+    }, ensure_ascii=False).encode("utf-8")
+    req = urllib.request.Request(
+        "https://wxpusher.zjiecode.com/api/send/message",
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=25) as response:
+        result = json.loads(response.read().decode("utf-8"))
+    if result.get("code") != 1000:
+        raise RuntimeError(f"WxPusher 推送失败：{result}")
+    return True
+
+
 def send_serverchan(title, content):
     if not SERVERCHAN_KEY:
         return False
@@ -148,7 +192,7 @@ def main():
     for post in new_posts[:5]:
         message = format_post(post)
         title = f"同花顺新动态 {datetime.fromtimestamp(post['info'].get('ctime', 0) / 1000, CN_TZ).strftime('%m-%d %H:%M')}"
-        if not send_serverchan(title, message):
+        if not send_wxpusher(post, title) and not send_serverchan(title, message):
             send_wecom(message)
         print(f"已推送 {post['info']['id']}")
 
