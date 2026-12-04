@@ -1,0 +1,4 @@
+__pycache__/
+*.pyc
+gh_user.json
+gh_repo.json
