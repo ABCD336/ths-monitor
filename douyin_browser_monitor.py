@@ -1,0 +1,297 @@
+"""抖音主页监控（真实浏览器版）：浏览器生成签名绕过风控，发现新视频先归档再推送。"""
+
+import html
+import json
+import os
+import re
+import sys
+import time
+import urllib.request
+from datetime import datetime
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+SEC_USER_IDS = [s.strip() for s in os.environ.get("SEC_USER_IDS", "").split(",") if s.strip()] or [
+    "MS4wLjABAAAAa_UlbPfRYdg6TNfvYtncjxB9rsNnNqn8nmkpSEwG1z4"
+]
+DOUYIN_COOKIE = os.environ.get("DOUYIN_COOKIE", "").strip()
+WXPUSHER_TOKEN = os.environ.get("WXPUSHER_TOKEN", "")
+WXPUSHER_UID = os.environ.get("WXPUSHER_UID", "")
+REPO = os.environ.get("GITHUB_REPOSITORY", "ABCD336/ths-monitor")
+BRANCH = os.environ.get("GITHUB_REF_NAME", "main")
+
+BASE_DIR = Path(os.environ.get("WORKDIR", "."))
+STATE_PATH = BASE_DIR / "douyin_state.json"
+ARCHIVE_PATH = BASE_DIR / "douyin_archive.jsonl"
+VIDEO_DIR = BASE_DIR / "videos"
+MAX_VIDEO_MB = float(os.environ.get("MAX_VIDEO_MB", "60"))
+UA = os.environ.get(
+    "DOUYIN_UA",
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36 Edg/152.0.0.0",
+)
+
+
+def load_state():
+    if STATE_PATH.exists():
+        try:
+            data = json.loads(STATE_PATH.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                if not isinstance(data.get("seen"), dict):
+                    data["seen"] = {}
+                return data
+        except Exception:
+            pass
+    return {"seen": {}, "initialized": False}
+
+
+def save_state(state):
+    for uid in state["seen"]:
+        state["seen"][uid] = list(dict.fromkeys(state["seen"][uid]))[-300:]
+    STATE_PATH.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def cookie_to_storage(cookie_str):
+    cookies = []
+    for part in cookie_str.split("; "):
+        if "=" not in part:
+            continue
+        name, value = part.split("=", 1)
+        if name:
+            cookies.append({"name": name, "value": value, "domain": ".douyin.com", "path": "/"})
+    return cookies
+
+
+def pick_url(url_list):
+    if isinstance(url_list, str):
+        return url_list
+    if isinstance(url_list, list):
+        for url in reversed(url_list):
+            if isinstance(url, str) and url.startswith("http"):
+                return url
+    return ""
+
+
+def normalize_post(item):
+    aweme_id = str(item.get("aweme_id") or "")
+    if not aweme_id:
+        return None
+    video = item.get("video") or {}
+    cover = pick_url((video.get("cover") or {}).get("url_list")) or pick_url(
+        (video.get("dynamic_cover") or {}).get("url_list")
+    )
+    if not cover and item.get("images"):
+        first = item["images"][0] if isinstance(item["images"], list) else None
+        if isinstance(first, dict):
+            cover = pick_url(first.get("url_list"))
+    play = pick_url((video.get("play_addr") or {}).get("url_list"))
+    if not play and item.get("images"):
+        first = item["images"][0] if isinstance(item["images"], list) else None
+        if isinstance(first, dict) and isinstance(first.get("video"), dict):
+            play = pick_url((first["video"].get("play_addr") or {}).get("url_list"))
+    return {
+        "id": aweme_id,
+        "desc": (item.get("desc") or "").strip(),
+        "create_time": item.get("create_time") or 0,
+        "cover": cover,
+        "play": play,
+        "is_image": bool(item.get("images")),
+        "url": f"https://www.douyin.com/video/{aweme_id}",
+    }
+
+
+def safe_name(text, limit=40):
+    text = re.sub(r"[\\/:*?\"<>|\r\n\t]", "_", text or "").strip()
+    text = re.sub(r"_+", "_", text)
+    return text[:limit] or "video"
+
+
+def collect_user_posts(context, sec_uid):
+    """打开主页，拦截作品接口响应，返回作品列表。"""
+    posts = []
+    page = context.new_page()
+
+    def on_response(response):
+        if "/aweme/v1/web/aweme/post/" in response.url:
+            try:
+                data = response.json()
+                for item in data.get("aweme_list") or []:
+                    post = normalize_post(item)
+                    if post and all(p["id"] != post["id"] for p in posts):
+                        posts.append(post)
+            except Exception as exc:
+                print(f"解析响应失败: {exc}", file=sys.stderr)
+
+    page.on("response", on_response)
+    try:
+        page.goto(f"https://www.douyin.com/user/{sec_uid}", wait_until="domcontentloaded", timeout=60000)
+        page.wait_for_timeout(12000)
+        if not posts:
+            page.mouse.wheel(0, 1500)
+            page.wait_for_timeout(8000)
+        if not posts:
+            page.reload(wait_until="domcontentloaded")
+            page.wait_for_timeout(12000)
+        title = ""
+        try:
+            title = page.title()
+        except Exception:
+            pass
+        print(f"[{sec_uid[:12]}...] 抓到 {len(posts)} 条 (页面: {title[:40]})")
+    finally:
+        page.close()
+    return posts
+
+
+def download_video(context, post):
+    if not post["play"]:
+        return "", "无播放地址"
+    VIDEO_DIR.mkdir(parents=True, exist_ok=True)
+    name = f"{post['id']}_{safe_name(post['desc'], 30)}.mp4"
+    dest = VIDEO_DIR / name
+    if dest.exists() and dest.stat().st_size > 0:
+        return f"videos/{name}", "已归档"
+    try:
+        resp = context.request.get(
+            post["play"],
+            headers={"Referer": "https://www.douyin.com/", "User-Agent": UA},
+            timeout=120000,
+        )
+        if resp.status != 200:
+            return "", f"下载失败 HTTP {resp.status}"
+        body = resp.body()
+        if len(body) > MAX_VIDEO_MB * 1024 * 1024:
+            return "", f"超过 {MAX_VIDEO_MB}MB 跳过"
+        dest.write_bytes(body)
+        return f"videos/{name}", "已归档"
+    except Exception as exc:
+        return "", str(exc)[:120]
+
+
+def append_archive(post, video_path, note, sec_uid):
+    record = dict(post)
+    record["sec_uid"] = sec_uid
+    record["captured_at"] = datetime.now().isoformat(timespec="seconds")
+    record["video_path"] = video_path
+    record["video_status"] = note
+    with ARCHIVE_PATH.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+
+def build_html(post, video_path, note):
+    title = html.escape(post["desc"] or "抖音新视频")
+    cover = html.escape(post["cover"])
+    parts = [
+        "<div style='font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:15px;line-height:1.6'>",
+        "<h3 style='margin:0 0 10px;color:#222'>抖音新视频提醒</h3>",
+    ]
+    if cover:
+        parts.append(f"<img src='{cover}' style='max-width:100%;border-radius:8px' alt='封面'/><br/>")
+    parts.append(f"<p style='margin:10px 0;color:#333'>{title}</p>")
+    parts.append(f"<p style='margin:6px 0'><a href='{html.escape(post['url'])}'>打开原视频</a></p>")
+    if video_path:
+        raw = f"https://raw.githubusercontent.com/{REPO}/{BRANCH}/{video_path}"
+        parts.append(f"<p style='margin:6px 0'><a href='{html.escape(raw)}'>下载归档视频（防删）</a></p>")
+        parts.append(f"<p style='margin:6px 0;color:#888;font-size:12px'>归档：{html.escape(note)}</p>")
+    elif note:
+        parts.append(f"<p style='margin:6px 0;color:#999;font-size:12px'>归档状态：{html.escape(note)}</p>")
+    parts.append("</div>")
+    return "".join(parts)
+
+
+def send_wxpusher(post, video_path, note):
+    if not WXPUSHER_TOKEN or not WXPUSHER_UID:
+        print("未配置 WXPUSHER_TOKEN / WXPUSHER_UID，跳过推送")
+        return False
+    payload = json.dumps(
+        {
+            "appToken": WXPUSHER_TOKEN,
+            "content": build_html(post, video_path, note),
+            "summary": (post["desc"] or "抖音新视频")[:80],
+            "contentType": 2,
+            "uids": [WXPUSHER_UID],
+            "url": post["url"],
+            "verifyPayType": 0,
+        },
+        ensure_ascii=False,
+    ).encode("utf-8")
+    req = urllib.request.Request(
+        "https://wxpusher.zjiecode.com/api/send/message",
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            result = json.loads(resp.read().decode("utf-8"))
+        ok = result.get("success") or result.get("code") == 1000
+        print(f"推送结果: {json.dumps(result, ensure_ascii=False)[:200]}")
+        return bool(ok)
+    except Exception as exc:
+        print(f"推送失败: {exc}", file=sys.stderr)
+        return False
+
+
+def run_once():
+    if not DOUYIN_COOKIE:
+        print("未配置 DOUYIN_COOKIE，浏览器无登录态可能被拦截")
+    state = load_state()
+    all_new = []
+    with sync_playwright() as p:
+        browser = p.chromium.launch(
+            headless=True,
+            args=["--no-sandbox", "--disable-blink-features=AutomationControlled"],
+        )
+        context = browser.new_context(
+            user_agent=UA,
+            viewport={"width": 1707, "height": 960},
+            locale="zh-CN",
+        )
+        if DOUYIN_COOKIE:
+            context.add_cookies(cookie_to_storage(DOUYIN_COOKIE))
+        try:
+            for sec_uid in SEC_USER_IDS:
+                posts = collect_user_posts(context, sec_uid)
+                seen = state["seen"].setdefault(sec_uid, [])
+                if posts and not state.get("initialized"):
+                    state["seen"][sec_uid] = [x["id"] for x in posts]
+                    print(f"[{sec_uid[:12]}...] 首次记录 {len(posts)} 条，不推送")
+                    continue
+                known = set(seen)
+                fresh = [dict(x, _sec_uid=sec_uid) for x in posts if x["id"] not in known]
+                if fresh:
+                    state["seen"][sec_uid].extend([x["id"] for x in fresh])
+                    all_new.extend(fresh)
+
+            all_new.sort(key=lambda x: x.get("create_time") or 0)
+            for post in all_new:
+                sec_uid = post.pop("_sec_uid", "")
+                video_path, note = download_video(context, post)
+                append_archive(post, video_path, note, sec_uid)
+                send_wxpusher(post, video_path, note)
+                print(f"已处理 {post['id']} {post['desc'][:24]} 归档={note}")
+        finally:
+            try:
+                browser.close()
+            except Exception:
+                pass
+
+    state["initialized"] = True
+    save_state(state)
+    print(f"本轮完成，新增 {len(all_new)} 条")
+
+
+def main():
+    repeat = max(1, int(os.environ.get("REPEAT", "1")))
+    interval = max(0, int(os.environ.get("INTERVAL_SECONDS", "0")))
+    for i in range(repeat):
+        try:
+            run_once()
+        except Exception as exc:
+            print(f"第 {i + 1} 次检查失败: {exc}", file=sys.stderr)
+        if i < repeat - 1 and interval:
+            time.sleep(interval)
+
+
+if __name__ == "__main__":
+    main()
