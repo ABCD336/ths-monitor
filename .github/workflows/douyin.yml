@@ -2,7 +2,7 @@ name: Douyin monitor
 
 on:
   schedule:
-    - cron: '*/5 * * * *'
+    - cron: '*/30 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -33,8 +33,8 @@ jobs:
 
       - name: Check new videos
         env:
-          REPEAT: 3
-          INTERVAL_SECONDS: 20
+          REPEAT: 2
+          INTERVAL_SECONDS: 60
           SEC_USER_IDS: MS4wLjABAAAAjoG0q686OVKqPnPYAhZVaVl5Y6Ul8gbWprwF52ualFY,MS4wLjABAAAAa_UlbPfRYdg6TNfvYtncjxB9rsNnNqn8nmkpSEwG1z4
           DOUYIN_COOKIE: ${{ secrets.DOUYIN_COOKIE }}
           WXPUSHER_TOKEN: ${{ secrets.WXPUSHER_TOKEN }}
@@ -52,3 +52,15 @@ jobs:
             git pull --rebase
             git push
           fi
+
+      - name: Chain next run
+        if: always()
+        env:
+          GH_PAT: ${{ secrets.GH_PAT }}
+        run: |
+          sleep 10
+          curl -sS --fail -X POST \
+            -H "Authorization: Bearer $GH_PAT" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/workflows/douyin.yml/dispatches" \
+            -d '{{"ref":"main"}}'
