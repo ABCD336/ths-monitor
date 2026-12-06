@@ -40,8 +40,8 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          if ! git diff --quiet -- state.json state_*.json archive.jsonl archive_*.jsonl; then
-            git add state.json state_*.json archive.jsonl archive_*.jsonl
+          git add -A
+          if ! git diff --cached --quiet; then
             git commit -m "chore: update monitor state"
             git push
           fi
