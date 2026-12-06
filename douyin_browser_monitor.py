@@ -125,13 +125,13 @@ def collect_user_posts(context, sec_uid):
     page.on("response", on_response)
     try:
         page.goto(f"https://www.douyin.com/user/{sec_uid}", wait_until="domcontentloaded", timeout=60000)
-        page.wait_for_timeout(12000)
+        page.wait_for_timeout(8000)
         if not posts:
             page.mouse.wheel(0, 1500)
-            page.wait_for_timeout(8000)
+            page.wait_for_timeout(5000)
         if not posts:
             page.reload(wait_until="domcontentloaded")
-            page.wait_for_timeout(12000)
+            page.wait_for_timeout(10000)
         title = ""
         try:
             title = page.title()
@@ -232,11 +232,39 @@ def send_wxpusher(post, video_path, note):
         return False
 
 
-def run_once():
-    if not DOUYIN_COOKIE:
-        print("未配置 DOUYIN_COOKIE，浏览器无登录态可能被拦截")
+def run_once(context):
     state = load_state()
     all_new = []
+    try:
+        for sec_uid in SEC_USER_IDS:
+            posts = collect_user_posts(context, sec_uid)
+            seen = state["seen"].setdefault(sec_uid, [])
+            if posts and not state.get("initialized"):
+                state["seen"][sec_uid] = [x["id"] for x in posts]
+                print(f"[{sec_uid[:12]}...] 首次记录 {len(posts)} 条，不推送")
+                continue
+            known = set(seen)
+            fresh = [dict(x, _sec_uid=sec_uid) for x in posts if x["id"] not in known]
+            if fresh:
+                state["seen"][sec_uid].extend([x["id"] for x in fresh])
+                all_new.extend(fresh)
+
+        all_new.sort(key=lambda x: x.get("create_time") or 0)
+        for post in all_new:
+            sec_uid = post.pop("_sec_uid", "")
+            video_path, note = download_video(context, post)
+            append_archive(post, video_path, note, sec_uid)
+            send_wxpusher(post, video_path, note)
+            print(f"已处理 {post['id']} {post['desc'][:24]} 归档={note}")
+    finally:
+        state["initialized"] = True
+        save_state(state)
+    print(f"本轮完成，新增 {len(all_new)} 条")
+
+
+def main():
+    repeat = max(1, int(os.environ.get("REPEAT", "1")))
+    interval = max(0, int(os.environ.get("INTERVAL_SECONDS", "0")))
     with sync_playwright() as p:
         browser = p.chromium.launch(
             headless=True,
@@ -249,48 +277,19 @@ def run_once():
         )
         if DOUYIN_COOKIE:
             context.add_cookies(cookie_to_storage(DOUYIN_COOKIE))
-        try:
-            for sec_uid in SEC_USER_IDS:
-                posts = collect_user_posts(context, sec_uid)
-                seen = state["seen"].setdefault(sec_uid, [])
-                if posts and not state.get("initialized"):
-                    state["seen"][sec_uid] = [x["id"] for x in posts]
-                    print(f"[{sec_uid[:12]}...] 首次记录 {len(posts)} 条，不推送")
-                    continue
-                known = set(seen)
-                fresh = [dict(x, _sec_uid=sec_uid) for x in posts if x["id"] not in known]
-                if fresh:
-                    state["seen"][sec_uid].extend([x["id"] for x in fresh])
-                    all_new.extend(fresh)
-
-            all_new.sort(key=lambda x: x.get("create_time") or 0)
-            for post in all_new:
-                sec_uid = post.pop("_sec_uid", "")
-                video_path, note = download_video(context, post)
-                append_archive(post, video_path, note, sec_uid)
-                send_wxpusher(post, video_path, note)
-                print(f"已处理 {post['id']} {post['desc'][:24]} 归档={note}")
-        finally:
+        else:
+            print("未配置 DOUYIN_COOKIE，浏览器无登录态可能被拦截")
+        for i in range(repeat):
             try:
-                browser.close()
-            except Exception:
-                pass
-
-    state["initialized"] = True
-    save_state(state)
-    print(f"本轮完成，新增 {len(all_new)} 条")
-
-
-def main():
-    repeat = max(1, int(os.environ.get("REPEAT", "1")))
-    interval = max(0, int(os.environ.get("INTERVAL_SECONDS", "0")))
-    for i in range(repeat):
+                run_once(context)
+            except Exception as exc:
+                print(f"第 {i + 1} 次检查失败: {exc}", file=sys.stderr)
+            if i < repeat - 1 and interval:
+                time.sleep(interval)
         try:
-            run_once()
-        except Exception as exc:
-            print(f"第 {i + 1} 次检查失败: {exc}", file=sys.stderr)
-        if i < repeat - 1 and interval:
-            time.sleep(interval)
+            browser.close()
+        except Exception:
+            pass
 
 
 if __name__ == "__main__":
