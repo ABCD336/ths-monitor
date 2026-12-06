@@ -9,21 +9,22 @@ permissions:
   contents: write
 
 concurrency:
-  group: ths-monitor
+  group: douyin-monitor
   cancel-in-progress: false
 
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
         with:
-          python-version: '3.11'
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-chromium-v1
 
       - name: Install Playwright
         run: |
@@ -32,8 +33,8 @@ jobs:
 
       - name: Check new videos
         env:
-          REPEAT: 1
-          INTERVAL_SECONDS: 0
+          REPEAT: 3
+          INTERVAL_SECONDS: 20
           SEC_USER_IDS: MS4wLjABAAAAjoG0q686OVKqPnPYAhZVaVl5Y6Ul8gbWprwF52ualFY,MS4wLjABAAAAa_UlbPfRYdg6TNfvYtncjxB9rsNnNqn8nmkpSEwG1z4
           DOUYIN_COOKIE: ${{ secrets.DOUYIN_COOKIE }}
           WXPUSHER_TOKEN: ${{ secrets.WXPUSHER_TOKEN }}
@@ -48,5 +49,6 @@ jobs:
           git add -A
           if ! git diff --cached --quiet; then
             git commit -m "chore: update douyin monitor archive"
+            git pull --rebase
             git push
           fi
