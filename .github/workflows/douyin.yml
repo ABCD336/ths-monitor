@@ -15,7 +15,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 12
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -25,28 +25,28 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Install dependencies
-        run: python -m pip install --quiet f2
+      - name: Install Playwright
+        run: |
+          python -m pip install --quiet playwright
+          python -m playwright install --with-deps chromium
 
       - name: Check new videos
         env:
           REPEAT: 1
           INTERVAL_SECONDS: 0
-          SEC_USER_ID: MS4wLjABAAAAa_UlbPfRYdg6TNfvYtncjxB9rsNnNqn8nmkpSEwG1z4
+          SEC_USER_IDS: MS4wLjABAAAAjoG0q686OVKqPnPYAhZVaVl5Y6Ul8gbWprwF52ualFY,MS4wLjABAAAAa_UlbPfRYdg6TNfvYtncjxB9rsNnNqn8nmkpSEwG1z4
           DOUYIN_COOKIE: ${{ secrets.DOUYIN_COOKIE }}
           WXPUSHER_TOKEN: ${{ secrets.WXPUSHER_TOKEN }}
           WXPUSHER_UID: ${{ secrets.WXPUSHER_UID }}
-          MAX_POSTS: 10
           MAX_VIDEO_MB: 60
-          DOWNLOAD_VIDEO: 1
-        run: python douyin_monitor.py
+        run: python douyin_browser_monitor.py
 
       - name: Save state and archive
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          if ! git diff --quiet -- douyin_state.json douyin_archive.jsonl videos; then
-            git add douyin_state.json douyin_archive.jsonl videos
+          git add -A
+          if ! git diff --cached --quiet; then
             git commit -m "chore: update douyin monitor archive"
             git push
           fi
