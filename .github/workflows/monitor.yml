@@ -15,14 +15,10 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 6
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
 
       - name: Check new posts
         env:
@@ -43,5 +39,6 @@ jobs:
           git add -A
           if ! git diff --cached --quiet; then
             git commit -m "chore: update monitor state"
+            git pull --rebase
             git push
           fi
