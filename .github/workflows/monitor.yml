@@ -32,15 +32,16 @@ jobs:
           WXPUSHER_UID: ${{ secrets.WXPUSHER_UID }}
           SERVERCHAN_KEY: ${{ secrets.SERVERCHAN_KEY }}
           WECOM_WEBHOOK: ${{ secrets.WECOM_WEBHOOK }}
-          USER_CODE: yyktkkw6cx88m6b2056ca
+          USER_CODES: yyktkkw6cx88m6b2056ca,11j57ynzt8ine1e299ca2a
+          USER_LABELS: 同花顺博主1,同花顺博主2
         run: python cloud_monitor.py
 
       - name: Save state
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          if ! git diff --quiet -- state.json archive.jsonl; then
-            git add state.json archive.jsonl
+          if ! git diff --quiet -- state.json state_*.json archive.jsonl archive_*.jsonl; then
+            git add state.json state_*.json archive.jsonl archive_*.jsonl
             git commit -m "chore: update monitor state"
             git push
           fi
