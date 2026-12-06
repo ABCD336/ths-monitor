@@ -119,8 +119,15 @@ def collect_user_posts(context, sec_uid):
                     post = normalize_post(item)
                     if post and all(p["id"] != post["id"] for p in posts):
                         posts.append(post)
-            except Exception as exc:
-                print(f"解析响应失败: {exc}", file=sys.stderr)
+            except Exception:
+                try:
+                    body = (response.text() or "")[:120].replace("\n", " ")
+                    print(
+                        f"作品接口非JSON: status={response.status} type={response.headers.get('content-type','')} body={body}",
+                        file=sys.stderr,
+                    )
+                except Exception:
+                    print("作品接口响应无法读取", file=sys.stderr)
 
     page.on("response", on_response)
     try:
