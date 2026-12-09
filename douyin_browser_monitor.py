@@ -206,6 +206,35 @@ def build_html(post, video_path, note):
     return "".join(parts)
 
 
+def send_health_alert(text):
+    if not WXPUSHER_TOKEN or not WXPUSHER_UID:
+        print("未配置 WXPUSHER_TOKEN / WXPUSHER_UID，跳过健康告警")
+        return
+    payload = json.dumps(
+        {
+            "appToken": WXPUSHER_TOKEN,
+            "content": text,
+            "summary": text[:60],
+            "contentType": 1,
+            "uids": [WXPUSHER_UID],
+            "verifyPayType": 0,
+        },
+        ensure_ascii=False,
+    ).encode("utf-8")
+    req = urllib.request.Request(
+        "https://wxpusher.zjiecode.com/api/send/message",
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            result = json.loads(resp.read().decode("utf-8"))
+        print(f"健康告警推送: {json.dumps(result, ensure_ascii=False)[:120]}")
+    except Exception as exc:
+        print(f"健康告警推送失败: {exc}", file=sys.stderr)
+
+
 def send_wxpusher(post, video_path, note):
     if not WXPUSHER_TOKEN or not WXPUSHER_UID:
         print("未配置 WXPUSHER_TOKEN / WXPUSHER_UID，跳过推送")
@@ -242,9 +271,11 @@ def send_wxpusher(post, video_path, note):
 def run_once(context):
     state = load_state()
     all_new = []
+    fetched = 0
     try:
         for sec_uid in SEC_USER_IDS:
             posts = collect_user_posts(context, sec_uid)
+            fetched += len(posts)
             seen = state["seen"].setdefault(sec_uid, [])
             if posts and not state.get("initialized"):
                 state["seen"][sec_uid] = [x["id"] for x in posts]
@@ -267,6 +298,7 @@ def run_once(context):
         state["initialized"] = True
         save_state(state)
     print(f"本轮完成，新增 {len(all_new)} 条")
+    return fetched == 0
 
 
 def main():
@@ -287,10 +319,27 @@ def main():
         else:
             print("未配置 DOUYIN_COOKIE，浏览器无登录态可能被拦截")
         for i in range(repeat):
+            all_empty = False
             try:
-                run_once(context)
+                all_empty = run_once(context)
             except Exception as exc:
+                all_empty = True
                 print(f"第 {i + 1} 次检查失败: {exc}", file=sys.stderr)
+            state = load_state()
+            if all_empty:
+                state["empty_streak"] = state.get("empty_streak", 0) + 1
+            else:
+                if state.get("alert_sent"):
+                    send_health_alert("抖音监控已恢复：本轮成功抓取作品列表，Cookie 有效。")
+                state["empty_streak"] = 0
+                state["alert_sent"] = False
+            if state.get("empty_streak", 0) >= 3 and not state.get("alert_sent"):
+                send_health_alert(
+                    f"抖音监控异常：已连续 {state['empty_streak']} 轮抓取失败（接口被风控拦截或 Cookie 失效）。"
+                    "已归档内容不会丢，新视频会延迟。请重新登录抖音网页版并复制新 Cookie 发给助手更新。"
+                )
+                state["alert_sent"] = True
+            save_state(state)
             if i < repeat - 1 and interval:
                 time.sleep(interval)
         try:
