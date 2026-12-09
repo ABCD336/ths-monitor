@@ -455,7 +455,11 @@ def main():
                         "请重新登录抖音网页版并复制新 Cookie 发给助手，换好后会自动补推。"
                     )
                     state["cookie_alert_sent"] = True
-            else:
+            elif status == "cookie_ok":
+                if state.get("cookie_alert_sent"):
+                    send_health_alert(
+                        "Cookie 已更新，抖音监控恢复：本轮成功抓取下载，发现的新视频已自动补推到微信。"
+                    )
                 state["cookie_alert_sent"] = False
             save_state(state)
             if i < repeat - 1 and interval:
