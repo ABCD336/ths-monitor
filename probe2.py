@@ -19,7 +19,14 @@ with sync_playwright() as p:
             except Exception as e:
                 print("json err:", e)
     page.on('response', on_resp)
-    page.goto(f"https://www.iesdouyin.com/share/user/{SEC}", timeout=45000)
+    for attempt in range(3):
+        try:
+            page.goto(f"https://www.iesdouyin.com/share/user/{SEC}", timeout=90000, wait_until="domcontentloaded")
+            break
+        except Exception as e:
+            print(f"goto 尝试 {attempt+1} 失败: {e}")
+            if attempt == 2:
+                raise
     time.sleep(10)
     # 滚动触发更多加载
     page.mouse.wheel(0, 3000)
