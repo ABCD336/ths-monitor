@@ -26,4 +26,4 @@ jobs:
           python -m playwright install --with-deps chromium
 
       - name: Probe guest channels
-        run: python probe_guest.py
+        run: python probe2.py
