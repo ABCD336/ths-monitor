@@ -10,7 +10,8 @@ captured = []
 with sync_playwright() as p:
     browser = p.chromium.launch(headless=True, args=["--no-sandbox", "--disable-blink-features=AutomationControlled"])
     context = browser.new_context(user_agent=MOBILE_UA, viewport={"width": 390, "height": 844}, locale="zh-CN",
-)    page = context.new_page()
+)
+    page = context.new_page()
     def on_resp(resp):
         if '/web/api/v2/aweme/post/' in resp.url and resp.status == 200:
             try:
