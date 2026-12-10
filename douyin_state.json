@@ -84,5 +84,5 @@
   "alert_sent": true,
   "sentinel_streak": 0,
   "sentinel_alert_sent": false,
-  "cookie_alert_sent": false
+  "cookie_alert_sent": true
 }
