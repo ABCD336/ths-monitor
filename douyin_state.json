@@ -80,7 +80,7 @@
   "initialized": true,
   "empty_streak": 4,
   "alert_sent": true,
-  "sentinel_streak": 0,
+  "sentinel_streak": 1,
   "sentinel_alert_sent": false,
   "cookie_alert_sent": true
 }
