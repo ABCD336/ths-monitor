@@ -47,7 +47,8 @@
       "7716873368810027584",
       "7716829060864920448",
       "7717324148863559778",
-      "7717463855509408424"
+      "7717463855509408424",
+      "7717488870648969792"
     ],
     "MS4wLjABAAAAa_UlbPfRYdg6TNfvYtncjxB9rsNnNqn8nmkpSEwG1z4": [
       "7645499549939246184",
@@ -81,5 +82,5 @@
   "alert_sent": true,
   "sentinel_streak": 0,
   "sentinel_alert_sent": false,
-  "cookie_alert_sent": false
+  "cookie_alert_sent": true
 }
