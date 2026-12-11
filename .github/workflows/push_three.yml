@@ -9,9 +9,16 @@ permissions:
 jobs:
   push:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-chromium-v1
+      - run: |
+          python -m pip install --quiet playwright
+          python -m playwright install chromium
       - run: python push_three.py
         env:
           DOUYIN_COOKIE: ${{ secrets.DOUYIN_COOKIE }}
