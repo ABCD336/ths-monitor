@@ -362,6 +362,11 @@ def run_round(browser):
     # 3) 与去重状态比对，找出新作品
     pending = {}
     for sec_uid, found in sentinel_results.items():
+        if not state["seen"].get(sec_uid):
+            # 新增监控目标：先建立该账号基线，不推送历史作品
+            state["seen"][sec_uid] = list(found.keys())
+            print(f"[新目标 {sec_uid[:12]}...] 基线已建立：{len(found)} 条历史作品不推送")
+            continue
         known = set(state["seen"].get(sec_uid, []))
         fresh = {k: v for k, v in found.items() if k not in known}
         if fresh:
