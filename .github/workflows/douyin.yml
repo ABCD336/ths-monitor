@@ -2,7 +2,7 @@ name: Douyin monitor
 
 on:
   schedule:
-    - cron: '*/30 * * * *'
+    - cron: '*/15 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -54,12 +54,16 @@ jobs:
             git push
           fi
 
-      - name: Chain next run
+  relay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Chain next run in ~10min
         if: always()
         env:
           GH_PAT: ${{ secrets.GH_PAT }}
         run: |
-          sleep 900
+          sleep 600
           curl -sS --fail -X POST \
             -H "Authorization: Bearer $GH_PAT" \
             -H "Accept: application/vnd.github+json" \
