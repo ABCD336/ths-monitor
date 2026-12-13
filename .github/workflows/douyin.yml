@@ -58,12 +58,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
-      - name: Chain next run in ~10min
+      - name: Chain next run in ~2min
         if: always()
         env:
           GH_PAT: ${{ secrets.GH_PAT }}
         run: |
-          sleep 600
+          sleep 120
           curl -sS --fail -X POST \
             -H "Authorization: Bearer $GH_PAT" \
             -H "Accept: application/vnd.github+json" \
