@@ -64,8 +64,14 @@ SEC_USER_IDS: MS4wLjABAAAAjoG0q686OVKqPnPYAhZVaVl5Y6Ul8gbWprwF52ualFY,MS4wLjABAA
           GH_PAT: ${{ secrets.GH_PAT }}
         run: |
           sleep 120
-          curl -sS --fail -X POST \
-            -H "Authorization: Bearer $GH_PAT" \
-            -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/workflows/douyin.yml/dispatches" \
-            -d '{"ref":"main"}'
+          for i in 1 2 3 4 5; do
+            code=$(curl -sS -o /tmp/resp.json -w "%{http_code}" -X POST \
+              -H "Authorization: Bearer $GH_PAT" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/workflows/douyin.yml/dispatches" \
+              -d '{"ref":"main"}') || code="curl_err"
+            echo "relay dispatch attempt $i: HTTP $code $(head -c 300 /tmp/resp.json)"
+            case "$code" in 20*) exit 0;; esac
+            sleep 45
+          done
+          exit 1
