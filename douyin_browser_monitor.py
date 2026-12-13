@@ -400,8 +400,23 @@ def run_round(browser):
                 continue
             known = set(state["seen"].get(sec_uid, []))
             fresh = [dict(x, _sec_uid=sec_uid) for x in posts if x["id"] not in known]
+            # 新鲜度闸门：网页接口偶尔返回更深的历史列表，老视频不得推送。
+            # 只推 48 小时内发布的作品；更老的静默标记已见，避免误报。
+            now_ts = time.time()
+            stale = []
+            for x in fresh:
+                ct = x.get("create_time")
+                if ct and now_ts - int(ct) > 48 * 3600:
+                    stale.append(x)
+                else:
+                    all_new.append(x)
+            if stale:
+                print(
+                    f"[Cookie 轮 {sec_uid[:12]}...] 过滤 {len(stale)} 条旧视频"
+                    f"（发布超 48h，静默标记不推送）",
+                    file=sys.stderr,
+                )
             state["seen"].setdefault(sec_uid, []).extend([x["id"] for x in fresh])
-            all_new.extend(fresh)
 
         all_new.sort(key=lambda x: x.get("create_time") or 0)
         for post in all_new:
