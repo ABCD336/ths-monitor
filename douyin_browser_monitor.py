@@ -99,7 +99,15 @@ def collect_sentinel(context, sec_uid):
                 last_err = exc
         if last_err:
             raise last_err
-        page.wait_for_timeout(8000)
+        # 事件驱动：作品接口一返回就继续（典型 2-4 秒），超时再兜底
+        try:
+            page.wait_for_response(
+                lambda r: "/web/api/v2/aweme/post/" in r.url and r.status == 200,
+                timeout=15000,
+            )
+            page.wait_for_timeout(1500)
+        except Exception:
+            pass
         if not found:
             page.mouse.wheel(0, 3000)
             page.wait_for_timeout(5000)
@@ -421,6 +429,10 @@ def run_round(browser):
         all_new.sort(key=lambda x: x.get("create_time") or 0)
         for post in all_new:
             sec_uid = post.pop("_sec_uid", "")
+            ct = post.get("create_time")
+            if ct:
+                lag = int(time.time() - int(ct))
+                print(f"[时效] {post['id']} 发布到检测 {lag//60}m{lag%60:02d}s")
             video_path, note = download_video(cookie_ctx, post)
             append_archive(post, video_path, note, sec_uid)
             send_wxpusher(post, video_path, note)
