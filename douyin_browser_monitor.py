@@ -328,7 +328,7 @@ def send_wxpusher(post, video_path, note):
 def run_round(browser):
     """一轮 = 游客哨兵检测 + （仅在确认有新作品时）Cookie 轮完整抓取下载。
 
-    返回状态字符串：sentinel_fail / healthy / cookie_fail / cookie_ok
+    返回状态字符串：sentinel_fail / healthy / link_ok（纯游客模式，Cookie 下载线已停用）
     """
     state = load_state()
     first = not state.get("initialized") and not any(state["seen"].get(u) for u in SEC_USER_IDS)
@@ -386,63 +386,28 @@ def run_round(browser):
         print("哨兵：无新作品，本轮不消耗 Cookie")
         return "healthy", {}
 
-    # 4) Cookie 轮：完整抓取 + 下载归档推送
-    if not DOUYIN_COOKIE:
-        print("发现新作品但未配置 DOUYIN_COOKIE，无法抓取详情", file=sys.stderr)
-        return "cookie_fail", pending
-
+    # 4) 纯游客模式：直接推送视频链接（不消耗 Cookie、不下载）
     all_new = []
-    cookie_ok = True
-    cookie_ctx = browser.new_context(
-        user_agent=UA,
-        viewport={"width": 1707, "height": 960},
-        locale="zh-CN",
-    )
-    try:
-        cookie_ctx.add_cookies(cookie_to_storage(DOUYIN_COOKIE))
-        for sec_uid in SEC_USER_IDS:
-            posts = collect_user_posts(cookie_ctx, sec_uid)
-            if not posts:
-                print(f"[Cookie 轮 {sec_uid[:12]}...] 抓到 0 条", file=sys.stderr)
-                cookie_ok = False
-                continue
-            known = set(state["seen"].get(sec_uid, []))
-            fresh = [dict(x, _sec_uid=sec_uid) for x in posts if x["id"] not in known]
-            # 新鲜度闸门：网页接口偶尔返回更深的历史列表，老视频不得推送。
-            # 只推 48 小时内发布的作品；更老的静默标记已见，避免误报。
-            now_ts = time.time()
-            stale = []
-            for x in fresh:
-                ct = x.get("create_time")
-                if ct and now_ts - int(ct) > 48 * 3600:
-                    stale.append(x)
-                else:
-                    all_new.append(x)
-            if stale:
-                print(
-                    f"[Cookie 轮 {sec_uid[:12]}...] 过滤 {len(stale)} 条旧视频"
-                    f"（发布超 48h，静默标记不推送）",
-                    file=sys.stderr,
-                )
-            state["seen"].setdefault(sec_uid, []).extend([x["id"] for x in fresh])
+    for sec_uid, fresh in pending.items():
+        for fid, fdesc in fresh.items():
+            all_new.append((sec_uid, fid, fdesc))
 
-        all_new.sort(key=lambda x: x.get("create_time") or 0)
-        for post in all_new:
-            sec_uid = post.pop("_sec_uid", "")
-            ct = post.get("create_time")
-            if ct:
-                lag = int(time.time() - int(ct))
-                print(f"[时效] {post['id']} 发布到检测 {lag//60}m{lag%60:02d}s")
-            video_path, note = download_video(cookie_ctx, post)
-            append_archive(post, video_path, note, sec_uid)
-            send_wxpusher(post, video_path, note)
-            print(f"已处理 {post['id']} {post['desc'][:24]} 归档={note}")
-    finally:
-        save_state(state)
-        cookie_ctx.close()
+    for sec_uid, fid, fdesc in all_new:
+        post = {
+            "id": fid,
+            "desc": fdesc or "抖音新视频",
+            "cover": "",
+            "url": f"https://www.douyin.com/video/{fid}",
+        }
+        note = "游客模式：仅推送链接（未下载归档）"
+        append_archive(post, None, note, sec_uid)
+        ok = send_wxpusher(post, None, note)
+        state["seen"].setdefault(sec_uid, []).append(fid)
+        print(f"[链接推送] {fid} {(fdesc or '')[:24]} 推送={'OK' if ok else '失败'}")
 
+    save_state(state)
     print(f"本轮完成，新增 {len(all_new)} 条")
-    return ("cookie_ok" if cookie_ok else "cookie_fail"), pending
+    return ("link_ok" if all_new else "healthy"), pending
 
 
 def main():
