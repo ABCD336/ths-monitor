@@ -1,0 +1,22 @@
+name: Probe video page guest
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-chromium-v1
+      - run: |
+          python -m pip install --quiet playwright
+          python -m playwright install --with-deps chromium
+      - run: python probe_page.py
