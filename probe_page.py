@@ -1,4 +1,4 @@
-"""云端探测：游客浏览器打开 douyin.com 视频页，能否拿到详情+播放地址"""
+"""云端探测 v2：逐条记录 detail 响应的 aweme_id 与状态"""
 import time
 from playwright.sync_api import sync_playwright
 
@@ -13,30 +13,34 @@ with sync_playwright() as p:
     def on_resp(r):
         if '/aweme/v1/web/aweme/detail/' in r.url:
             try:
-                detail_hits.append((r.status, r.json()))
+                data = r.json()
+                item = data.get('aweme_detail') or {}
+                detail_hits.append((r.status, item.get('aweme_id'), item))
             except Exception as e:
-                detail_hits.append((r.status, f"body_err:{e}"))
+                detail_hits.append((r.status, "body_err", str(e)[:60]))
     page.on('response', on_resp)
     try:
         page.goto(f"https://www.douyin.com/video/{VID}", timeout=60000, wait_until="domcontentloaded")
-        time.sleep(15)
+        time.sleep(18)
     except Exception as e:
         print("导航:", e)
+    print("最终URL:", page.url[:120])
     print("页面标题:", page.title()[:60])
     page.close()
     browser.close()
 
 print(f"\n拦截到 detail 响应: {len(detail_hits)} 个")
 best = None
-for status, data in detail_hits:
-    print(f"  status={status}")
+for status, aid, data in detail_hits:
     if isinstance(data, dict):
-        item = (data.get('aweme_detail') or {})
-        pa = ((item.get('video') or {}).get('play_addr') or {})
+        pa = ((data.get('video') or {}).get('play_addr') or {})
         urls = pa.get('url_list') or []
-        print(f"  desc: {(item.get('desc') or '')[:40]} | play url: {len(urls)}")
+        bit = (data.get('video') or {}).get('bit_rate') or []
+        print(f"  status={status} aweme_id={aid} 目标匹配={VID == aid} play={len(urls)} bit_rate={len(bit)}")
         if urls and best is None:
             best = urls[0]
+    else:
+        print(f"  status={status} {data}")
 if best:
     print("\nPAGE_PROBE=SUCCESS")
     print("样例:", best[:140])
