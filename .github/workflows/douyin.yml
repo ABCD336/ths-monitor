@@ -2,7 +2,7 @@ name: Douyin monitor
 
 on:
   schedule:
-    - cron: '*/15 * * * *'
+    - cron: '*/30 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -58,12 +58,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
-      - name: Chain next run in ~2min
+      - name: Chain next run in ~10min
         if: always()
         env:
           GH_PAT: ${{ secrets.GH_PAT }}
         run: |
-          sleep 120
+          sleep 600
           for i in 1 2 3 4 5; do
             code=$(curl -sS -o /tmp/resp.json -w "%{http_code}" -X POST \
               -H "Authorization: Bearer $GH_PAT" \
